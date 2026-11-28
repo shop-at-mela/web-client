@@ -65,11 +65,14 @@ is not.
 
 We serve /sitemap-index.xml from the root. The _robotsTxt.js_ adds a link to the sitemap-index.xml
 
-The sitemap-index.xml contains links to 3 different sub sitemaps:
+The sitemap-index.xml contains links to 2 sub sitemaps:
 
 - sitemap-default.xml
 - sitemap-recent-listings.xml
-- sitemap-recent-pages.xml
+
+Mela only lists pages that answer 200, are indexable and have content: category and occasion
+pages with no listings send `noindex`, so they are left out
+(mela-docs `search-console-indexing-fixes-prd.md` Release 3).
 
 **Note**: sitemap-recent-listings.xml is not served if the private marketplace mode is activated.
 
@@ -84,6 +87,11 @@ sitemap. E.g. if you have added a category "hats", you could highlight that for 
 by adding `searchHats: { url: '/s?pub_category=hats' }` to variable **defaultPublicPaths** on
 sitemap.js.
 
+Mela: it also lists `/brands`, every brand page, `/gifts`, and the category and
+`/occasions/:slug` pages that have at least one listing (one `listings.query` with
+`perPage: 1` per page, 5 at a time). If any check fails, the page is kept and the sitemap is
+not cached, so the next request retries.
+
 **Note**: search page is not served if the private marketplace mode is activated.
 
 ### /sitemap-recent-listings.xml
@@ -91,10 +99,13 @@ sitemap.js.
 The recent listings is the heaviest file to be returned. Marketplace API returns max 10,000 recent
 listings, from which the XML syntax is created and the result is compressed.
 
+Mela: built at server start (`warmSitemaps` in `server/index.js`), one build at a time, cached
+6 hours. After that the last good copy is served at once while a new one builds in the
+background, so a request never waits for the ~18 s build.
+
 **Note**: sitemap-recent-listings.xml is not served if the private marketplace mode is activated.
 
-### /sitemap-recent-pages.xml
+### /sitemap-recent-pages.xml (retired)
 
-This contains (CMS) **Pages**, which are shown from path `/p/:pageId`. However, it doesn't contain
-_landing-page_, _terms-of-service_, and _privacy-policy_ as those have permanent paths set
-separately - i.e. _sitemap-default.xml_ returns those already.
+Mela removed it: every CMS page has a fixed path already in _sitemap-default.xml_, so it was
+always empty. The URL now returns 404.

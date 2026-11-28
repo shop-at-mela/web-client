@@ -454,6 +454,9 @@ const server = app.listen(PORT, () => {
   if (dev) {
     console.log(`Open http://localhost:${PORT}/ and start hacking!\n`); // eslint-disable-line no-console
   }
+  // Build the sitemaps now so Googlebot never waits on a cold build after a deploy
+  // (search-console-indexing-fixes-prd.md R3-5). warmSitemaps never throws.
+  sitemapResourceRoute.warmSitemaps();
 });
 
 // Graceful shutdown:

@@ -41,6 +41,11 @@ import { captureEntrySource } from './util/analytics/entrySource';
 import { authInfo } from './ducks/auth.duck';
 import { fetchAppAssets } from './ducks/hostedAssets.duck';
 import { getAllBrandSlugs } from './config/configBrands';
+import { OCCASION_LABELS } from './util/occasionLabels';
+import { getOccasionPageSlugs } from './containers/GiftingPage/giftingContent';
+
+// Occasion page slugs for the server sitemap (search-console-indexing-fixes-prd.md R3-1)
+const getOccasionSlugs = () => getOccasionPageSlugs(OCCASION_LABELS);
 import { fetchCurrentUser } from './ducks/user.duck';
 import { initAnonSaved } from './ducks/savedListings.duck';
 
@@ -200,4 +205,5 @@ export {
   loadAppConfig,
   fetchAppAssets,
   getAllBrandSlugs,
+  getOccasionSlugs,
 };

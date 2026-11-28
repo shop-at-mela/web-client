@@ -118,3 +118,33 @@ export const isUnknownOccasionSlug = (occasionSlug, knownLabels = {}) =>
   !!occasionSlug &&
   !hasOwn(OCCASION_LANDING_CONTENT, occasionSlug) &&
   !hasOwn(knownLabels, occasionSlug);
+
+/**
+ * Every /occasions/:slug that is a page: slugs with curated copy plus the occasion values
+ * from the listing config. Used by the server sitemap (search-console PRD R3-1), which
+ * then keeps only the ones with listings.
+ *
+ * @param {Object} knownLabels map of occasion value -> label (OCCASION_LABELS)
+ * @returns {Array<String>}
+ */
+export const getOccasionPageSlugs = (knownLabels = {}) =>
+  Array.from(new Set([...Object.keys(OCCASION_LANDING_CONTENT), ...Object.keys(knownLabels)]));
+
+/**
+ * True only when the occasion's listings query finished successfully and returned
+ * nothing: the page then sends `noindex, follow` (R3-2). False while loading, before a
+ * search ran (pagination null), on a fetch error, and while a price or recipient chip
+ * filter is active (an empty filtered view says nothing about the occasion itself).
+ */
+export const isGiftingConfirmedEmpty = ({
+  searchInProgress,
+  searchListingsError,
+  pagination,
+  listings,
+  hasChipFilter,
+}) =>
+  !searchInProgress &&
+  !searchListingsError &&
+  !hasChipFilter &&
+  pagination?.totalItems === 0 &&
+  (listings || []).length === 0;

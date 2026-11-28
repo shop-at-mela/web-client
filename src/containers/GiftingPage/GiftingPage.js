@@ -23,9 +23,17 @@ import {
   GIFT_PRICE_BANDS,
   GIFT_RECIPIENT_CHIPS,
   isUnknownOccasionSlug,
+  isGiftingConfirmedEmpty,
 } from './giftingContent';
 
 import css from './GiftingPage.module.css';
+
+// A price or recipient chip narrows the view; an empty narrowed view says nothing about
+// whether the occasion page itself has products.
+const hasChipFilter = search => {
+  const query = parse(search || '');
+  return !!(query.price || query.pub_recipient);
+};
 
 const getLandingPagePath = routeConfiguration => {
   try {
@@ -38,7 +46,7 @@ const getLandingPagePath = routeConfiguration => {
 // ── Component ──────────────────────────────────────────────────────────────
 
 const GiftingPageComponent = props => {
-  const { listings, pagination, searchInProgress, scrollingDisabled } = props;
+  const { listings, pagination, searchInProgress, searchListingsError, scrollingDisabled } = props;
 
   const config = useConfiguration();
   const routeConfiguration = useRouteConfiguration();
@@ -99,6 +107,13 @@ const GiftingPageComponent = props => {
       schema={schema}
       canonicalURL={canonicalURL}
       scrollingDisabled={scrollingDisabled}
+      noIndex={isGiftingConfirmedEmpty({
+        searchInProgress,
+        searchListingsError,
+        pagination,
+        listings,
+        hasChipFilter: hasChipFilter(location.search),
+      })}
     >
       <LayoutSingleColumn topbar={<TopbarContainer />} footer={<FooterContainer />}>
         <div className={css.root}>
@@ -191,11 +206,17 @@ const GiftingPageComponent = props => {
 };
 
 const mapStateToProps = state => {
-  const { currentPageResultIds, pagination, searchInProgress } = state.SearchPage;
+  const {
+    currentPageResultIds,
+    pagination,
+    searchInProgress,
+    searchListingsError,
+  } = state.SearchPage;
   return {
     listings: getListingsById(state, currentPageResultIds),
     pagination,
     searchInProgress,
+    searchListingsError,
     scrollingDisabled: isScrollingDisabled(state),
   };
 };
