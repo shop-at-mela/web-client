@@ -15,6 +15,17 @@ import { apiBaseUrl } from '../../util/api';
 
 import css from './Page.module.css';
 
+// Drops a trailing slash from a URL's path, so /categories/Fashion/ and /categories/Fashion
+// name the same canonical URL. The root path "/" keeps its slash, and the query string and
+// hash are kept as they are. Accepts an absolute URL or a path.
+export const stripTrailingSlash = url => {
+  const match = /^((?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*)?([^?#]*)(.*)$/i.exec(url || '');
+  if (!match) return url;
+  const [, origin = '', path, rest] = match;
+  const trimmedPath = path.length > 1 ? path.replace(/\/+$/, '') || '/' : path;
+  return `${origin}${trimmedPath}${rest}`;
+};
+
 const preventDefault = e => {
   e.preventDefault();
 };
@@ -147,7 +158,7 @@ class PageComponent extends Component {
     const shouldReturnPathOnly = referrer && referrer !== 'unsafe-url';
     const canonicalPath = canonicalRoutePath(routeConfiguration, location, shouldReturnPathOnly);
     // Allow callers to override the canonical URL (e.g. ProfilePage at /u/:id pointing to /brands/:slug)
-    const canonicalUrl = canonicalURL || `${marketplaceRootURL}${canonicalPath}`;
+    const canonicalUrl = stripTrailingSlash(canonicalURL || `${marketplaceRootURL}${canonicalPath}`);
 
     const marketplaceName = config.marketplaceName;
     const schemaTitle = intl.formatMessage({ id: 'Page.schemaTitle' }, { marketplaceName });

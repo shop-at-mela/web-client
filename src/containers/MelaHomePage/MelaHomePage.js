@@ -85,6 +85,9 @@ const MelaHomePage = props => {
     <Page
       title={pageTitle}
       description={pageDescription}
+      // Query-free canonical: /?ref=x and other campaign links all point to the bare homepage
+      // (search-console-indexing-fixes-prd.md Release 4). The homepage only serves "/".
+      canonicalURL={`${config.marketplaceRootURL}/`}
       published={HOMEPAGE_LAST_UPDATED}
       updated={HOMEPAGE_LAST_UPDATED}
       schema={[
