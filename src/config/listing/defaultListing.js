@@ -136,6 +136,7 @@ export const listingFields = [
       { option: 'other_natural', label: 'Other Natural' },
       { option: 'denim', label: 'Denim' },
       { option: 'natural_rubber', label: 'Natural Rubber' },
+      { option: 'leather', label: 'Leather' },
     ],
     filterConfig: {
       indexForSearch: true,
@@ -200,6 +201,9 @@ export const listingFields = [
       { option: 'lavender', label: 'Lavender' },
       { option: 'multi_color', label: 'Multi-color' },
       { option: 'pastel', label: 'Pastel Colors' },
+      { option: 'red', label: 'Red' },
+      { option: 'black', label: 'Black' },
+      { option: 'brown', label: 'Brown' },
     ],
     filterConfig: {
       indexForSearch: true,

@@ -48,6 +48,7 @@ const sdkUtils = require('./api-util/sdk');
 const { getSDKProxy } = require('./api-util/sdkCacheProxy');
 const profoundAnalytics = require('./profoundAnalytics');
 const { getInrToUsdRate } = require('./fxRate');
+const { redirectTrailingSlash } = require('./trailingSlash');
 
 const buildPath = path.resolve(__dirname, '..', 'build');
 const dev = process.env.REACT_APP_ENV === 'development';
@@ -160,6 +161,10 @@ if (TRUST_PROXY === 'true') {
 } else if (TRUST_PROXY !== null) {
   app.set('trust proxy', TRUST_PROXY);
 }
+
+// /categories/Fashion/ -> 301 /categories/Fashion, so each page has one URL.
+// See server/trailingSlash.js.
+app.use(redirectTrailingSlash);
 
 app.use(compression());
 app.use(

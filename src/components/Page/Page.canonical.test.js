@@ -11,7 +11,7 @@ import routeConfiguration from '../../routing/routeConfiguration';
 import { ConfigurationProvider } from '../../context/configurationContext';
 import { RouteConfigurationProvider } from '../../context/routeConfigurationContext';
 
-import Page from './Page';
+import Page, { stripTrailingSlash } from './Page';
 
 const config = {
   marketplaceName: 'Mela',
@@ -66,6 +66,22 @@ describe('Page canonical and og:url (server render)', () => {
     expect(meta).toContain(`content="https://mela.test/l/${id}"`);
   });
 
+  it('drops a trailing slash from the canonical and og:url, but keeps the root slash', () => {
+    const { link, meta } = renderHeadFor('/categories/Fashion/');
+    expect(link).toContain('href="https://mela.test/categories/Fashion"');
+    expect(meta).toContain('content="https://mela.test/categories/Fashion"');
+
+    expect(renderHeadFor('/brands/?x=1').link).toContain('href="https://mela.test/brands?x=1"');
+    expect(renderHeadFor('/').link).toContain('href="https://mela.test/"');
+  });
+
+  it('drops a trailing slash from a caller-supplied canonicalURL', () => {
+    const { link } = renderHeadFor('/brands/suta/', {
+      canonicalURL: 'https://mela.test/brands/suta/',
+    });
+    expect(link).toContain('href="https://mela.test/brands/suta"');
+  });
+
   it('renders index, follow by default and a single noindex, follow robots tag with noIndex', () => {
     expect(renderHeadFor('/brands').meta).toContain('name="robots" content="index, follow"');
 
@@ -105,5 +121,22 @@ describe('Page canonical and og:url (server render)', () => {
       'https://www.pinterest.com/shopatmela/',
       'https://www.linkedin.com/company/shopatmela',
     ]);
+  });
+});
+
+describe('stripTrailingSlash', () => {
+  it.each([
+    ['https://mela.test/categories/Fashion/', 'https://mela.test/categories/Fashion'],
+    ['https://mela.test/categories/Fashion//', 'https://mela.test/categories/Fashion'],
+    ['https://mela.test/a/?q=1#h', 'https://mela.test/a?q=1#h'],
+    ['https://mela.test/', 'https://mela.test/'],
+    ['https://mela.test//', 'https://mela.test/'],
+    ['https://mela.test', 'https://mela.test'],
+    ['https://mela.test/?ref=1', 'https://mela.test/?ref=1'],
+    ['/s/', '/s'],
+    ['/', '/'],
+    ['https://mela.test/a?next=/b/', 'https://mela.test/a?next=/b/'],
+  ])('%s -> %s', (input, expected) => {
+    expect(stripTrailingSlash(input)).toBe(expected);
   });
 });

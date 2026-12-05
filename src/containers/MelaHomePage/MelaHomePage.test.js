@@ -102,8 +102,9 @@ jest.mock('../../components/CategoryTiles/CategoryTiles', () => {
 });
 
 jest.mock('../../components', () => ({
-  Page: ({ title, description, facebookImages, twitterImages, schema, children }) => (
+  Page: ({ title, description, canonicalURL, facebookImages, twitterImages, schema, children }) => (
     <div data-testid="page-component">
+      <div data-testid="page-canonical">{canonicalURL}</div>
       <script data-testid="page-schema" type="application/ld+json">
         {JSON.stringify(schema)}
       </script>
@@ -173,6 +174,22 @@ describe('MelaHomePage', () => {
     expect(getByTestId('page-description').textContent).toBe(
       "Mela is a curated home for proven South Asian brands with real export experience. Explore fashion, home, beauty, jewelry, and kids, then buy directly on each brand's own store."
     );
+  });
+
+  it('uses the bare root URL as its canonical, whatever the query string', () => {
+    // /?ref=1 or /?utm_source=x must not each claim to be the canonical homepage
+    // (search-console-indexing-fixes-prd.md Release 4).
+    const { getByTestId } = render(
+      <MemoryRouter initialEntries={['/?ref=1']}>
+        <ConfigurationProvider value={mockConfig}>
+          <IntlProvider locale="en" messages={{}}>
+            <MelaHomePage {...defaultProps} />
+          </IntlProvider>
+        </ConfigurationProvider>
+      </MemoryRouter>
+    );
+
+    expect(getByTestId('page-canonical').textContent).toBe('https://mela.com/');
   });
 
   it('does not set a per-page social image (falls back to the Console branding default)', () => {
