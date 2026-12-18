@@ -50,7 +50,12 @@ export const showBrandProfileDoc = (sdk, brandId) => {
     .show({ id: brandId, ...PROFILE_QUERY_PARAMS })
     .then(response => (response && response.data ? response.data : null))
     .catch(error => {
-      // Don't cache failures — let the next caller retry.
+      // Don't cache failures — let the next caller retry. Until then an expired profile is
+      // better than a missing brand.
+      if (cached) {
+        cache.set(brandId, cached);
+        return cached.promise;
+      }
       cache.delete(brandId);
       throw error;
     });

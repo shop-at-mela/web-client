@@ -2,16 +2,25 @@
 # Hello bot! There are some routes that need authentication. You should avoid them :)
 #
 
-# AI training bots
+# AI model training crawlers. Google-Extended is not listed: Gemini may use the storefront.
 User-agent: CCBot
 User-agent: GPTBot
 User-agent: ClaudeBot
-User-agent: Google-Extended
 User-agent: Meta-ExternalAgent
 User-agent: Applebot-Extended
 Disallow: /
 
+# Search engines, Gemini, and AI search and shopping assistants: the whole public storefront.
+# A crawler follows only the most specific group that names it, so the named agents share the
+# default group's rules instead of getting a group of their own.
+User-agent: Googlebot
+User-agent: Google-Extended
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
 User-agent: *
+Allow: /
 Disallow: /profile-settings
 Disallow: /l/new
 Disallow: /l/*/checkout
@@ -27,6 +36,9 @@ Disallow: /account
 Disallow: /reset-password
 Disallow: /verify-email
 Disallow: /preview
+Disallow: /api/auth/
+Disallow: /api/login-as
+Disallow: /api/initiate-login-as
 Crawl-Delay: 5
 
 Sitemap: https://my.marketplace.com/sitemap-index.xml

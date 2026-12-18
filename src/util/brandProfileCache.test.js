@@ -63,6 +63,18 @@ describe('brandProfileCache', () => {
     expect(sdk.users.show).toHaveBeenCalledTimes(2);
   });
 
+  it('serves the expired profile when a refresh fails', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(0);
+    const sdk = makeSdk(({ id }) => Promise.resolve({ data: makeDoc(id) }));
+    await showBrandProfileDoc(sdk, 'brand-1');
+    now.mockReturnValue(BRAND_PROFILE_CACHE_TTL_MS + 1);
+    sdk.users.show.mockImplementationOnce(() => Promise.reject(new Error('429')));
+    expect(await showBrandProfileDoc(sdk, 'brand-1')).toEqual(makeDoc('brand-1'));
+    // The next call tries again.
+    expect(await showBrandProfileDoc(sdk, 'brand-1')).toEqual(makeDoc('brand-1'));
+    expect(sdk.users.show).toHaveBeenCalledTimes(3);
+  });
+
   it('re-fetches after the TTL window elapses', async () => {
     const nowSpy = jest.spyOn(Date, 'now');
     nowSpy.mockReturnValue(1_000_000);

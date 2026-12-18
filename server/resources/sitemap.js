@@ -450,6 +450,16 @@ const buildListingsSitemap = (sdk, rootUrl) => {
 };
 
 /**
+ * Anonymous SDK with an in-memory token store, for work that is not tied to a response.
+ * The request's own SDK stores tokens in cookies, so once the response is sent it throws
+ * ERR_HTTP_HEADERS_SENT as soon as it fetches a token.
+ *
+ * @returns {Object} sdk
+ */
+const createBackgroundSdk = () =>
+  sdkUtils.getSdk(null, null, sharetribeSdk.tokenStore.memoryStore());
+
+/**
  * This recent listings sitemap returns max 10 000 listings.
  *
  * @param {Object} req request
@@ -475,10 +485,11 @@ const sitemapListings = (req, res, rootUrl, sdk) => {
     return;
   }
 
-  // Expired: serve the last good copy now and rebuild in the background
+  // Expired: serve the last good copy now and rebuild in the background. The response is
+  // already sent by then, so the rebuild must not use the request's cookie-based sdk.
   if (lastListingsSitemap) {
     sendWithAge(lastListingsSitemap);
-    buildListingsSitemap(sdk, rootUrl).catch(e =>
+    buildListingsSitemap(createBackgroundSdk(), rootUrl).catch(e =>
       log.error(e, 'sitemap-recent-listings-background-rebuild-failed')
     );
     return;
@@ -579,7 +590,7 @@ const warmSitemaps = () => {
   if (isSitemapDisabled) {
     return Promise.resolve();
   }
-  const sdk = sdkUtils.getSdk(null, null, sharetribeSdk.tokenStore.memoryStore());
+  const sdk = createBackgroundSdk();
   const rootUrl = getRootURL();
   const warmListings = buildListingsSitemap(sdk, rootUrl).catch(e => {
     if (e?.status !== 403) {

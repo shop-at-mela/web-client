@@ -1,5 +1,5 @@
 import { isNotFoundError, isTooManyRequestsError, storableError } from '../../util/errors';
-import { pickRandom } from '../../util/listings';
+import { LISTING_CARD_FIELDS, pickRandom } from '../../util/listings';
 import { addMarketplaceEntities } from '../../ducks/marketplaceData.duck';
 import {
   getCuratedBrandIds,
@@ -15,6 +15,7 @@ import {
 } from '../../config/configBrands';
 import { denormalisedEntities } from '../../util/data';
 import { mapWithConcurrency } from '../../util/concurrencyLimit';
+import { cachedOnServer } from '../../util/serverCache';
 import { showBrandProfileDoc } from '../../util/brandProfileCache';
 
 // Cap on brand-profile fetches (sdk.users.show) in flight at once. The
@@ -27,8 +28,14 @@ import { showBrandProfileDoc } from '../../util/brandProfileCache';
 // payload, nothing is downloaded unless a card renders them.
 export const PORTRAIT_CARD_IMAGE_FIELDS = ['variants.portrait-card', 'variants.portrait-card2x'];
 export const PORTRAIT_CARD_IMAGE_VARIANTS = {
-  'imageVariant.portrait-card': 'w:480;h:600;fit:crop',
-  'imageVariant.portrait-card2x': 'w:960;h:1200;fit:crop',
+  'imageVariant.portrait-card': 'w:480;h:600;fit:crop;q:75;f:auto',
+  'imageVariant.portrait-card2x': 'w:960;h:1200;fit:crop;q:75;f:auto',
+};
+
+// Same crops as before, compressed and served as WebP/AVIF where the browser supports it.
+const SQUARE_SMALL_IMAGE_VARIANTS = {
+  'imageVariant.square-small': 'w:400;h:300;fit:crop;q:75;f:auto',
+  'imageVariant.square-small2x': 'w:800;h:600;fit:crop;q:75;f:auto',
 };
 
 const BRAND_FETCH_CONCURRENCY = 5;
@@ -120,8 +127,7 @@ const fetchHeroListings = (sdk, brandUsers) => {
       // once the dimension-sizing half of that finding was fixed.
       'imageVariant.square-hero': 'w:600;h:600;fit:crop;q:75;f:auto',
       'imageVariant.square-hero2x': 'w:1200;h:1200;fit:crop;q:75;f:auto',
-      'imageVariant.square-small': 'w:400;h:300;fit:crop',
-      'imageVariant.square-small2x': 'w:800;h:600;fit:crop',
+      ...SQUARE_SMALL_IMAGE_VARIANTS,
       perPage: 100,
     })
     .then(response => {
@@ -136,22 +142,26 @@ const fetchHeroListings = (sdk, brandUsers) => {
 };
 
 const fetchBestsellerListingsForBrand = (sdk, brandId, onFailure) => {
-  return retryOnRateLimit(() =>
-    sdk.listings.query({
-      'fields.listing': ['title', 'price', 'publicData', 'images'],
-      'fields.image': [
-        'variants.square-small',
-        'variants.square-small2x',
-        ...PORTRAIT_CARD_IMAGE_FIELDS,
-      ],
-      'imageVariant.square-small': 'w:400;h:300;fit:crop',
-      'imageVariant.square-small2x': 'w:800;h:600;fit:crop',
-      ...PORTRAIT_CARD_IMAGE_VARIANTS,
-      include: ['author', 'images'],
-      author_id: brandId,
-      pub_isBestseller: true,
-      perPage: 20,
-    })
+  // Cached per brand, so when the API rate limit stops some of these queries, the next visit
+  // repeats only those. Which products are shown is still picked per visit by the caller.
+  return cachedOnServer(`brandBestsellers/${brandId}`, () =>
+    retryOnRateLimit(() =>
+      sdk.listings.query({
+        'fields.listing': LISTING_CARD_FIELDS,
+        'limit.images': 1,
+        'fields.image': [
+          'variants.square-small',
+          'variants.square-small2x',
+          ...PORTRAIT_CARD_IMAGE_FIELDS,
+        ],
+        ...SQUARE_SMALL_IMAGE_VARIANTS,
+        ...PORTRAIT_CARD_IMAGE_VARIANTS,
+        include: ['author', 'images'],
+        author_id: brandId,
+        pub_isBestseller: true,
+        perPage: 20,
+      })
+    )
   )
     .then(response => {
       const { data = [], included = [] } = response.data || {};
@@ -163,6 +173,29 @@ const fetchBestsellerListingsForBrand = (sdk, brandId, onFailure) => {
       return { data: [], included: [] };
     });
 };
+
+/**
+ * The images of the given listings only. A batched query shares one `included` between all its
+ * brands, so without this every brand would carry the images of every other brand.
+ */
+const includedForListings = (listings, included) => {
+  const imageIds = new Set(
+    listings.flatMap(l => (l?.relationships?.images?.data || []).map(ref => ref.id.uuid))
+  );
+  return included.filter(entity => imageIds.has(entity?.id?.uuid));
+};
+
+/**
+ * What the store keeps per brand: ids only. The listings and images themselves are already in
+ * marketplaceData, and whatever is stored here is also embedded in the server-rendered HTML.
+ */
+const toBestsellerRefs = bestsellersByBrand =>
+  Object.fromEntries(
+    Object.entries(bestsellersByBrand).map(([brandId, { data }]) => [
+      brandId,
+      { data: data.map(({ id, type }) => ({ id, type })) },
+    ])
+  );
 
 const chunkArray = (arr, size) => {
   const out = [];
@@ -184,14 +217,14 @@ const queryBestsellersByIds = (sdk, ids, onFailure) => {
     sdk.listings.query({
       ids,
       include: ['author', 'images'],
-      'fields.listing': ['title', 'price', 'publicData', 'images'],
+      'fields.listing': LISTING_CARD_FIELDS,
+      'limit.images': 1,
       'fields.image': [
         'variants.square-small',
         'variants.square-small2x',
         ...PORTRAIT_CARD_IMAGE_FIELDS,
       ],
-      'imageVariant.square-small': 'w:400;h:300;fit:crop',
-      'imageVariant.square-small2x': 'w:800;h:600;fit:crop',
+      ...SQUARE_SMALL_IMAGE_VARIANTS,
       ...PORTRAIT_CARD_IMAGE_VARIANTS,
       perPage: LISTINGS_IDS_PER_QUERY,
     })
@@ -320,7 +353,7 @@ const initialState = {
   fetchFeaturedBrandsError: null,
   fetchHeroBrandsInProgress: false,
   fetchHeroBrandsError: null,
-  bestsellerProductsByBrand: {}, // Map of brandId -> { data: [...], included: [...] }
+  bestsellerProductsByBrand: {}, // Map of brandId -> { data: [{ id, type }] }
 };
 
 export default function brandsPageReducer(state = initialState, action = {}) {
@@ -510,12 +543,14 @@ export const fetchBrands = (params = {}) => (dispatch, getState, sdk) => {
           sdk.listings.query({
             ids: allProductIds,
             include: ['images'],
-            'fields.listing': ['title', 'price', 'publicData'],
+            'fields.listing': LISTING_CARD_FIELDS,
+            'limit.images': 1,
             'fields.image': [
               'variants.square-small',
               'variants.square-small2x',
               ...PORTRAIT_CARD_IMAGE_FIELDS,
             ],
+            ...SQUARE_SMALL_IMAGE_VARIANTS,
             ...PORTRAIT_CARD_IMAGE_VARIANTS,
             perPage: 100, // Fetch up to 100 products (4 per brand * 24 brands = 96 max)
           })
@@ -545,9 +580,10 @@ export const fetchBrands = (params = {}) => (dispatch, getState, sdk) => {
       (bestsellerResponses || []).forEach(({ brandId, data = [], included = [] }) => {
         if (data.length > 0) {
           // Randomize and select up to 4 bestseller products
+          const picked = pickRandom(data, 4);
           bestsellersByBrand[brandId] = {
-            data: pickRandom(data, 4),
-            included,
+            data: picked,
+            included: includedForListings(picked, included),
           };
         }
       });
@@ -692,7 +728,7 @@ export const fetchBrands = (params = {}) => (dispatch, getState, sdk) => {
       );
 
       // Store bestseller products metadata for selector to use
-      dispatch(setBestsellerProducts(bestsellersByBrand));
+      dispatch(setBestsellerProducts(toBestsellerRefs(bestsellersByBrand)));
 
       return { data: validUsers };
     })
@@ -728,12 +764,14 @@ export const fetchFeaturedBrands = () => (dispatch, getState, sdk) => {
           .query({
             ids: allProductIds,
             include: ['images'],
-            'fields.listing': ['title', 'price', 'publicData'],
+            'fields.listing': LISTING_CARD_FIELDS,
+            'limit.images': 1,
             'fields.image': [
               'variants.square-small',
               'variants.square-small2x',
               ...PORTRAIT_CARD_IMAGE_FIELDS,
             ],
+            ...SQUARE_SMALL_IMAGE_VARIANTS,
             ...PORTRAIT_CARD_IMAGE_VARIANTS,
             perPage: 100,
           })
@@ -760,9 +798,10 @@ export const fetchFeaturedBrands = () => (dispatch, getState, sdk) => {
       (bestsellerResponses || []).forEach(({ brandId, data = [], included = [] }) => {
         if (data.length > 0) {
           // Randomize and select up to 4 bestseller products
+          const picked = pickRandom(data, 4);
           bestsellersByBrand[brandId] = {
-            data: pickRandom(data, 4),
-            included,
+            data: picked,
+            included: includedForListings(picked, included),
           };
         }
       });
@@ -895,7 +934,7 @@ export const fetchFeaturedBrands = () => (dispatch, getState, sdk) => {
       dispatch(fetchFeaturedBrandsSuccess(successfulBrandIds));
 
       // Store bestseller products metadata for selector to use
-      dispatch(setBestsellerProducts(bestsellersByBrand));
+      dispatch(setBestsellerProducts(toBestsellerRefs(bestsellersByBrand)));
 
       return { data: validUsers };
     })

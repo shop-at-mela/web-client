@@ -4,6 +4,14 @@ import { FormattedMessage, useIntl } from '../../util/reactIntl';
 import { richText } from '../../util/richText';
 import { getBrandHeroShipping, getBrandUsShipping } from '../../util/brandShipping';
 import {
+  FEATURED_COUNT,
+  FEATURED_COUNT_MOBILE,
+  GRID_PAGE_SIZE,
+  isSellable,
+  sortBestsellersFirst,
+} from '../../util/brandStorefrontListings';
+import { withExternalImageWidth } from '../../util/images';
+import {
   Heading,
   H2,
   H3,
@@ -23,6 +31,7 @@ import css from './BrandStorefront.module.css';
 
 const MIN_LENGTH_FOR_LONG_WORDS = 20;
 const MAX_MOBILE_SCREEN_WIDTH = 768;
+const HERO_IMAGE_WIDTHS = [600, 900, 1200, 1600];
 
 /**
  * Placeholder component shown to brand owners when they're missing data
@@ -185,7 +194,8 @@ const CertificationDetail = ({ certificationData }) => {
  *
  * @param {Object} props
  * @param {Object} props.user - Brand user entity
- * @param {Array} props.listings - Brand's product listings
+ * @param {Array} props.listings - Brand's product listings (server render: first view only)
+ * @param {number?} props.sellableListingCount - Number of products the brand has in total
  * @param {Object} props.currentUser - Currently logged in user
  * @param {boolean} props.isCurrentUser - True if viewing own profile
  * @param {Object} props.intl - Intl instance for formatting
@@ -194,6 +204,7 @@ const BrandStorefront = props => {
   const {
     user,
     listings = [],
+    sellableListingCount,
     userTypeRoles,
     currentUser,
     isCurrentUser,
@@ -201,7 +212,7 @@ const BrandStorefront = props => {
   } = props;
 
   const [mounted, setMounted] = useState(false);
-  const [visibleProducts, setVisibleProducts] = useState(12);
+  const [visibleProducts, setVisibleProducts] = useState(GRID_PAGE_SIZE);
   const observerRef = React.useRef(null);
 
   // Determine active tab from route variant (default to 'products')
@@ -224,7 +235,7 @@ const BrandStorefront = props => {
     if (!node) return;
     observerRef.current = new IntersectionObserver(
       entries => {
-        if (entries[0].isIntersecting) setVisibleProducts(prev => prev + 12);
+        if (entries[0].isIntersecting) setVisibleProducts(prev => prev + GRID_PAGE_SIZE);
       },
       { rootMargin: '200px' }
     );
@@ -312,26 +323,21 @@ const BrandStorefront = props => {
   // Check if current user is viewing their own profile
   const isOwnProfile = currentUser?.id?.uuid === user?.id?.uuid;
 
-  // P0.2: exclude $0 promo SKUs from every public grid on this page.
-  const sellableListings = listings.filter(listing => (listing.attributes?.price?.amount ?? 0) > 0);
+  const sellableListings = listings.filter(isSellable);
+  const productCount = sellableListingCount ?? sellableListings.length;
   const hasListings = sellableListings.length > 0;
 
   // Featured products (first 3-4 products for horizontal scroll)
-  const featuredProducts = sellableListings.slice(0, isMobileLayout ? 3 : 4);
+  const featuredProducts = sellableListings.slice(0, isMobileLayout ? FEATURED_COUNT_MOBILE : FEATURED_COUNT);
   const hasFeaturedProducts = featuredProducts.length > 0;
 
   // Remove featured products from main grid to avoid duplication, then curate:
   // bestsellers first (existing isBestseller signal), original order otherwise.
   // There is no data flag for "utility/basic" items yet, so we only surface the
   // positive "hero product" signal — see PRD storefront-validation-readiness §8.
-  const nonFeaturedProducts = sellableListings
-    .filter(listing => !featuredProducts.some(fp => fp.id.uuid === listing.id.uuid))
-    .slice()
-    .sort((a, b) => {
-      const aBest = a.attributes?.publicData?.isBestseller ? 1 : 0;
-      const bBest = b.attributes?.publicData?.isBestseller ? 1 : 0;
-      return bBest - aBest;
-    });
+  const nonFeaturedProducts = sortBestsellersFirst(
+    sellableListings.filter(listing => !featuredProducts.some(fp => fp.id.uuid === listing.id.uuid))
+  );
   const hasNonFeaturedProducts = nonFeaturedProducts.length > 0;
 
   // Lazy loading: Only show visible products
@@ -354,7 +360,7 @@ const BrandStorefront = props => {
     {
       text: (
         <span className={css.tabLabel}>
-          <FormattedMessage id="BrandStorefront.productsTab" values={{ count: sellableListings.length }} />
+          <FormattedMessage id="BrandStorefront.productsTab" values={{ count: productCount }} />
         </span>
       ),
       selected: activeTab === 'products',
@@ -387,7 +393,16 @@ const BrandStorefront = props => {
       <div className={css.brandHeader}>
         <div className={css.heroMedia}>
           {heroImageUrl ? (
-            <img src={heroImageUrl} alt={displayName} className={css.heroImg} />
+            <img
+              src={withExternalImageWidth(heroImageUrl, 1200)}
+              srcSet={HERO_IMAGE_WIDTHS.map(
+                width => `${withExternalImageWidth(heroImageUrl, width)} ${width}w`
+              ).join(', ')}
+              sizes="(max-width: 1023px) 100vw, 50vw"
+              alt={displayName}
+              className={css.heroImg}
+              fetchpriority="high"
+            />
           ) : (
             <div className={css.heroImgFallback} aria-hidden="true" />
           )}
@@ -462,7 +477,7 @@ const BrandStorefront = props => {
               <span>
                 <FormattedMessage
                   id="BrandStorefront.productsCount"
-                  values={{ count: sellableListings.length }}
+                  values={{ count: productCount }}
                 />
               </span>
               {heroShipping.ships && (
@@ -546,14 +561,14 @@ const BrandStorefront = props => {
                   <a className={css.btnPrimary} href="#brand-products-grid">
                     <FormattedMessage
                       id="BrandStorefront.browseProducts"
-                      values={{ count: sellableListings.length }}
+                      values={{ count: productCount }}
                     />
                   </a>
                 ) : (
                   <NamedLink {...productsLinkProps} className={css.btnPrimary}>
                     <FormattedMessage
                       id="BrandStorefront.browseProducts"
-                      values={{ count: sellableListings.length }}
+                      values={{ count: productCount }}
                     />
                   </NamedLink>
                 ))}

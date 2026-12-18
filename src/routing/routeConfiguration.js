@@ -169,6 +169,7 @@ const routeConfiguration = (layoutConfig, accessControlConfig) => {
       ...authForPrivateMarketplace,
       component: BrandsPage,
       loadData: pageDataLoadingAPI.BrandsPage.loadData,
+      neverUsesMap: true,
     },
     {
       path: '/brands/:brandSlug',
@@ -176,6 +177,7 @@ const routeConfiguration = (layoutConfig, accessControlConfig) => {
       ...authForPrivateMarketplace,
       component: ProfilePage,
       loadData: pageDataLoadingAPI.ProfilePage.loadData,
+      neverUsesMap: true,
     },
     {
       path: '/brands/:brandSlug/:variant',
@@ -183,6 +185,7 @@ const routeConfiguration = (layoutConfig, accessControlConfig) => {
       ...authForPrivateMarketplace,
       component: ProfilePage,
       loadData: pageDataLoadingAPI.ProfilePage.loadData,
+      neverUsesMap: true,
     },
     {
       path: '/l',

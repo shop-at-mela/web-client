@@ -761,6 +761,7 @@ describe('Duck', () => {
       expect(state).toEqual({
         userId: null,
         userListingRefs: [],
+        sellableListingCount: null,
         userShowError: null,
         queryListingsError: null,
         reviews: [],
@@ -790,6 +791,7 @@ describe('Duck', () => {
       expect(state).toEqual({
         userId: null,
         userListingRefs: [],
+        sellableListingCount: null,
         userShowError: null,
         queryListingsError: null,
         reviews: [],
@@ -1205,9 +1207,9 @@ describe('Duck', () => {
         expect(querySpy.mock.calls[0][0].page).toBe(1);
         expect(querySpy.mock.calls[1][0].page).toBe(2);
 
-        // addMarketplaceEntities dispatched once per page (plus once for showUser)
+        // addMarketplaceEntities dispatched once for all pages (plus once for showUser)
         const addEntities = actions.filter(a => a.type === 'marketplaceData/addEntities');
-        expect(addEntities).toHaveLength(3); // showUser + page1 + page2
+        expect(addEntities).toHaveLength(2); // showUser + listings
 
         // Both listing refs end up in state
         const fulfilled = actions.find(

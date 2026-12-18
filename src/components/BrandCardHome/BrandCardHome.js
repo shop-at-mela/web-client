@@ -116,7 +116,7 @@ const BrandCardHome = props => {
       <NamedLink {...brandLinkProps} className={css.headerLink}>
         <div className={css.brandInfo}>
           {logoSrc ? (
-            <img src={logoSrc} alt={displayName} className={css.smallLogo} />
+            <img src={logoSrc} alt={displayName} className={css.smallLogo} loading="lazy" />
           ) : (
             <div className={css.logoPlaceholder}>
               {logoInitial}

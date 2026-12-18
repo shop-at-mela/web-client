@@ -3,6 +3,39 @@
  */
 
 /**
+ * The listing attributes a product card needs (ListingCard, ListingCardMini), plus the ones
+ * ListingPage reads while it opens from a card. Use as `fields.listing`, together with
+ * `limit.images: 1`, so pages with many cards don't download descriptions and full photo sets.
+ * A card that starts reading another publicData field needs that field added here.
+ */
+export const LISTING_CARD_FIELDS = [
+  'title',
+  'price',
+  'deleted',
+  'state',
+  'createdAt',
+  'publicData.listingType',
+  'publicData.transactionProcessAlias',
+  'publicData.unitType',
+  'publicData.cardStyle',
+  'publicData.brand',
+  'publicData.productUrl',
+  'publicData.certification',
+  'publicData.isBestseller',
+  'publicData.priceInINR',
+  'publicData.occasion',
+  'publicData.age_group',
+  'publicData.variantCount',
+  'publicData.categoryLevel1',
+  'publicData.categoryLevel2',
+  'publicData.categoryLevel3',
+  'publicData.pickupEnabled',
+  'publicData.shippingEnabled',
+  'publicData.priceVariationsEnabled',
+  'publicData.priceVariants',
+];
+
+/**
  * Fisher-Yates shuffle algorithm for randomizing arrays.
  * Properly randomizes an array (unlike sort-based approaches).
  *

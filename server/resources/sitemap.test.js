@@ -1,3 +1,7 @@
+// getRootURL needs a valid site url
+process.env.REACT_APP_MARKETPLACE_ROOT_URL = 'https://example.com';
+
+const sdkUtils = require('../api-util/sdk.js');
 const { categoryPaths } = require('./sitemap');
 
 describe('sitemap categoryPaths', () => {
@@ -235,6 +239,18 @@ describe('sitemap listings build (R3-5, R3-6)', () => {
   it('serves the stale copy after the TTL and rebuilds in the background', async () => {
     const sdk = listingsSdk();
     await buildListingsSitemap(sdk, 'https://example.com');
+    // The response is sent before the rebuild, so the rebuild needs its own memory-store sdk:
+    // the request's cookie-based one throws ERR_HTTP_HEADERS_SENT.
+    const backgroundSdk = {
+      listings: {
+        query: jest.fn(() =>
+          Promise.resolve({
+            data: { data: [listing('bbb', 'New Saree')], meta: { totalPages: 1 } },
+          })
+        ),
+      },
+    };
+    const getSdk = jest.spyOn(sdkUtils, 'getSdk').mockReturnValue(backgroundSdk);
     const realNow = Date.now;
     Date.now = () => realNow() + 7 * 3600 * 1000; // past the 6 h TTL
     try {
@@ -244,9 +260,19 @@ describe('sitemap listings build (R3-5, R3-6)', () => {
       expect(res.sent[0]).toContain('/l/rose-kurta/aaa');
       expect(Number(res.headers.Age)).toBeGreaterThan(21600);
       expect(res.headers['Cache-Control']).toBe('public, max-age=21600');
-      await flush();
-      expect(sdk.listings.query).toHaveBeenCalledTimes(2);
+      await buildListingsSitemap(backgroundSdk, 'https://example.com'); // joins the running build
+      expect(getSdk).toHaveBeenCalledWith(null, null, expect.anything());
+      expect(backgroundSdk.listings.query).toHaveBeenCalledTimes(1);
+      expect(sdk.listings.query).toHaveBeenCalledTimes(1); // only the first build
+
+      // the next request gets the rebuilt copy
+      const next = mockRes();
+      handleSitemaps({ params: { resource: 'recent-listings.xml' } }, next, jest.fn(), sdk, false);
+      expect(next.sent[0]).toContain('/l/new-saree/bbb');
+      expect(next.sent[0]).not.toContain('/l/rose-kurta/aaa');
+      expect(Number(next.headers.Age)).toBeLessThan(60);
     } finally {
+      getSdk.mockRestore();
       Date.now = realNow;
     }
   });

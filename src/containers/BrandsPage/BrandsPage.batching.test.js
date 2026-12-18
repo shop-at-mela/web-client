@@ -1,6 +1,11 @@
 import * as configBrands from '../../config/configBrands';
 import { clearBrandProfileCache } from '../../util/brandProfileCache';
-import { fetchBestsellersForBrands, fetchBrandProfiles, fetchBrands } from './BrandsPage.duck';
+import {
+  SET_BESTSELLER_PRODUCTS,
+  fetchBestsellersForBrands,
+  fetchBrandProfiles,
+  fetchBrands,
+} from './BrandsPage.duck';
 
 const listingsResponse = ids => ({
   data: {
@@ -48,6 +53,16 @@ describe('BrandsPage rate-limit batching', () => {
       const cached = result.find(r => r.brandId === 'cached');
       expect(cached.data.length).toBeGreaterThan(0);
       expect(cached.data.every(l => ['l1', 'l2', 'l3'].includes(l.id.uuid))).toBe(true);
+    });
+
+    it('asks for one image per listing and only the fields a card needs', async () => {
+      await fetchBestsellersForBrands(sdk, ['cached', 'uncached']);
+      sdk.listings.query.mock.calls.forEach(([params]) => {
+        expect(params['limit.images']).toBe(1);
+        expect(params['fields.listing']).not.toContain('publicData');
+        expect(params['fields.listing']).toContain('publicData.priceInINR');
+        expect(params['imageVariant.square-small']).toMatch(/q:75;f:auto/);
+      });
     });
 
     it('falls back to the live author_id + pub_isBestseller query when no pool', async () => {
@@ -192,6 +207,47 @@ describe('BrandsPage rate-limit batching', () => {
       await fetchBrands({ page: 1 })(dispatch, getState, sdk);
       expect(dispatch).toHaveBeenCalled();
       expect(sdk.users.show).toHaveBeenCalled();
+    });
+
+    it('stores ids per brand and only the images of the picked products', async () => {
+      jest.spyOn(configBrands, 'getPaginatedBrandIds').mockReturnValue({
+        brandIds: ['brand-a', 'brand-b'],
+        totalPages: 1,
+        totalItems: 2,
+      });
+      jest
+        .spyOn(configBrands, 'getBestsellerProductIds')
+        .mockImplementation(id => Array.from({ length: 8 }, (_, i) => `${id}-l${i}`));
+      jest.spyOn(configBrands, 'getFeaturedProductIds').mockReturnValue([]);
+      sdk.listings.query = jest.fn(({ ids }) =>
+        Promise.resolve({
+          data: {
+            data: ids.map(uuid => ({
+              id: { uuid },
+              type: 'listing',
+              attributes: { title: uuid },
+              relationships: { images: { data: [{ id: { uuid: `img-${uuid}` }, type: 'image' }] } },
+            })),
+            included: ids.map(uuid => ({ id: { uuid: `img-${uuid}` }, type: 'image' })),
+          },
+        })
+      );
+
+      const dispatch = jest.fn();
+      const getState = () => loadedState({ brandIds: [], pagination: null });
+      await fetchBrands({ page: 1 })(dispatch, getState, sdk);
+      const actions = dispatch.mock.calls.map(([action]) => action);
+
+      const { payload } = actions.find(a => a.type === SET_BESTSELLER_PRODUCTS);
+      expect(Object.keys(payload)).toEqual(['brand-a', 'brand-b']);
+      expect(payload['brand-a'].data).toHaveLength(4);
+      expect(Object.keys(payload['brand-a'])).toEqual(['data']);
+      expect(Object.keys(payload['brand-a'].data[0])).toEqual(['id', 'type']);
+
+      const entities = actions.find(a => a.type === 'marketplaceData/addEntities').payload;
+      const { included } = (entities.sdkResponse || entities).data;
+      const shown = Object.values(payload).flatMap(b => b.data.map(l => `img-${l.id.uuid}`));
+      expect(included.map(e => e.id.uuid).sort()).toEqual(shown.sort());
     });
   });
 });

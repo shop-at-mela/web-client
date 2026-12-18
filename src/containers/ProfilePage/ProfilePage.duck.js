@@ -6,7 +6,10 @@ import { PROFILE_PAGE_PENDING_APPROVAL_VARIANT } from '../../util/urlHelpers';
 import { denormalisedResponseEntities } from '../../util/data';
 import { storableError } from '../../util/errors';
 import { hasPermissionToViewData, isUserAuthorized } from '../../util/userHelpers';
-import { getBrandIdBySlug } from '../../config/configBrands';
+import { LISTING_CARD_FIELDS } from '../../util/listings';
+import { cachedOnServer } from '../../util/serverCache';
+import { isSellable, pickFirstViewListings } from '../../util/brandStorefrontListings';
+import { getBrandIdBySlug, getBrandSlugById } from '../../config/configBrands';
 
 const { UUID } = sdkTypes;
 
@@ -56,6 +59,8 @@ const queryUserListingsPayloadCreator = (
 
   const queryParams = {
     include: ['author', 'images'],
+    'fields.listing': LISTING_CARD_FIELDS,
+    'limit.images': 1,
     'fields.image': [`variants.${variantPrefix}`, `variants.${variantPrefix}-2x`],
     ...createImageVariantConfig(`${variantPrefix}`, 400, aspectRatio),
     ...createImageVariantConfig(`${variantPrefix}-2x`, 800, aspectRatio),
@@ -63,16 +68,20 @@ const queryUserListingsPayloadCreator = (
 
   const fetchAllPages = async (queryFn, firstPageParams) => {
     const firstResponse = await queryFn({ ...firstPageParams, page: 1, perPage: 100 });
-    dispatch(addMarketplaceEntities(firstResponse));
     const { totalPages } = firstResponse.data.meta;
-    if (totalPages <= 1) return firstResponse.data.data;
 
-    const remainingPages = Array.from({ length: totalPages - 1 }, (_, i) => i + 2);
+    const remainingPages = Array.from({ length: Math.max(totalPages - 1, 0) }, (_, i) => i + 2);
     const rest = await Promise.all(
       remainingPages.map(page => queryFn({ ...firstPageParams, page, perPage: 100 }))
     );
-    rest.forEach(r => dispatch(addMarketplaceEntities(r)));
-    return [firstResponse, ...rest].flatMap(r => r.data.data);
+    const responses = [firstResponse, ...rest];
+    return {
+      // Public SDK queries only return published listings; ownListings query
+      // is scoped to states:['published']. State check is omitted because
+      // the API may not include the state attribute on public responses.
+      listings: responses.flatMap(r => r.data.data).filter(l => !l.attributes.deleted),
+      included: responses.flatMap(r => r.data.included || []),
+    };
   };
 
   const baseParams = ownProfileOnly
@@ -80,15 +89,41 @@ const queryUserListingsPayloadCreator = (
     : { author_id: userId, ...queryParams };
   const queryFn = ownProfileOnly ? p => sdk.ownListings.query(p) : p => sdk.listings.query(p);
 
-  return fetchAllPages(queryFn, baseParams)
-    .then(listings => {
-      // Public SDK queries only return published listings; ownListings query
-      // is scoped to states:['published']. State check is omitted because
-      // the API may not include the state attribute on public responses.
-      const listingRefs = listings
-        .filter(l => !l.attributes.deleted)
-        .map(({ id, type }) => ({ id, type }));
-      return { listingRefs };
+  const fetchListings = () =>
+    fetchAllPages(queryFn, baseParams).then(result => ({
+      ...result,
+      sellableListingCount: result.listings.filter(isSellable).length,
+    }));
+
+  // Everything the server puts in the store is also embedded in the HTML. For a brand with
+  // hundreds of products that was megabytes, so the server sends the first view only and the
+  // browser, which runs this same query after the first render, fills in the rest.
+  const fetchFirstView = () =>
+    fetchListings().then(({ listings, included, sellableListingCount }) => {
+      const firstView = pickFirstViewListings(listings);
+      const imageIds = new Set(
+        firstView.flatMap(l => (l.relationships?.images?.data || []).map(ref => ref.id.uuid))
+      );
+      return {
+        listings: firstView,
+        included: included.filter(e => e.type !== 'image' || imageIds.has(e.id.uuid)),
+        sellableListingCount,
+      };
+    });
+
+  const isServer = typeof window === 'undefined';
+  const isPublicMarketplace = config.accessControl?.marketplace?.private !== true;
+  const isBrand = !!getBrandSlugById(userId?.uuid);
+  const useFirstView = isServer && isPublicMarketplace && isBrand && !ownProfileOnly;
+
+  return (useFirstView
+    ? cachedOnServer(`brandFirstView/${userId.uuid}`, fetchFirstView)
+    : fetchListings()
+  )
+    .then(({ listings, included, sellableListingCount }) => {
+      dispatch(addMarketplaceEntities({ data: { data: listings, included } }));
+      const listingRefs = listings.map(({ id, type }) => ({ id, type }));
+      return { listingRefs, sellableListingCount };
     })
     .catch(e => {
       return rejectWithValue(storableError(e));
@@ -140,6 +175,8 @@ export const queryUserReviews = userId => dispatch => {
 const initialState = {
   userId: null,
   userListingRefs: [],
+  // Products the brand has in total. On the server userListingRefs holds only some of them.
+  sellableListingCount: null,
   userShowError: null,
   queryListingsError: null,
   reviews: [],
@@ -177,14 +214,18 @@ const profilePageSlice = createSlice({
       .addCase(queryUserListingsThunk.pending, (state, action) => {
         const userId = action.meta.arg.userId;
         // Empty listings only when user id changes
-        state.userListingRefs = userId === state.userId ? state.userListingRefs : [];
+        if (userId?.uuid !== state.userId?.uuid) {
+          state.userListingRefs = [];
+          state.sellableListingCount = null;
+        }
         state.queryListingsError = null;
       })
       .addCase(queryUserListingsThunk.fulfilled, (state, action) => {
         state.userListingRefs = action.payload.listingRefs;
+        state.sellableListingCount = action.payload.sellableListingCount;
       })
       .addCase(queryUserListingsThunk.rejected, (state, action) => {
-        state.userListingRefs = [];
+        // Products that are already on the page stay there when a refresh fails.
         state.queryListingsError = storableError(action.payload);
       })
       // queryUserReviews cases
@@ -217,7 +258,18 @@ const loadProfileByUserId = (userId, params, config) => (dispatch, getState, sdk
     updateNotifications: false,
   };
 
-  dispatch(setInitialState());
+  // The browser re-runs loadData right after a server render. Keep what is on the page while it
+  // refreshes: clearing it empties the product grid and makes the page jump.
+  const { userId: loadedUserId, userShowError } = getState().ProfilePage || {};
+  // A private marketplace always starts clean, because viewing rights may have changed.
+  const isRefresh =
+    config?.accessControl?.marketplace?.private !== true &&
+    !!userId?.uuid &&
+    loadedUserId?.uuid === userId.uuid &&
+    !userShowError;
+  if (!isRefresh || isPreviewForCurrentUser) {
+    dispatch(setInitialState());
+  }
 
   if (isPreviewForCurrentUser) {
     return dispatch(fetchCurrentUser(fetchCurrentUserOptions)).then(() => {

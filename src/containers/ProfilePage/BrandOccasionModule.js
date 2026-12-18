@@ -1,5 +1,6 @@
 import React from 'react';
 import { FormattedMessage } from '../../util/reactIntl';
+import { OCCASION_PANEL_COUNT, listingOccasions } from '../../util/brandStorefrontListings';
 import { NamedLink, ListingCard } from '../../components';
 import {
   OCCASIONS,
@@ -8,25 +9,15 @@ import {
 
 import css from './BrandOccasionModule.module.css';
 
-const DISPLAY_COUNT = 6;
 const MIN_TO_SHOW_PANEL = 2;
-
-// publicData.occasion is stored as an array (schema-aware ingestion) or,
-// for older listings ingested before the schema was configured, a bare string.
-const listingOccasions = listing => {
-  const occasions = listing?.attributes?.publicData?.occasion;
-  if (Array.isArray(occasions)) return occasions;
-  if (typeof occasions === 'string') return [occasions];
-  return [];
-};
 
 /**
  * "Shop by Occasion" module for the brand storefront (/brands/:brandSlug).
  *
  * Unlike OccasionStrip (homepage/CategoryPage), this doesn't fetch its own data —
- * ProfilePage's loadData already loads the brand's full listing set into props before this
- * renders, so occasion panels are just a client-side filter of listings the page already
- * has. Also unlike OccasionStrip, this doesn't restrict itself to only the 2-3
+ * ProfilePage's loadData already provides the brand's listings (on the server: every listing
+ * these panels need, see pickFirstViewListings), so occasion panels are just a filter of
+ * listings the page already has. Also unlike OccasionStrip, this doesn't restrict itself to only the 2-3
  * currently-in-season occasions — a brand's off-season inventory (e.g. Karva Chauth pieces
  * browsed in December) is still worth surfacing on their own storefront, since there's no
  * extra fetch cost to showing every qualifying panel. getActiveSeasonOccasion() is used only
@@ -49,7 +40,7 @@ const BrandOccasionModule = ({ listings = [], brandUserId }) => {
         .filter(listing =>
           listingOccasions(listing).some(tag => occasion.matchValues.includes(tag))
         )
-        .slice(0, DISPLAY_COUNT),
+        .slice(0, OCCASION_PANEL_COUNT),
     }))
     .filter(panel => panel.products.length >= MIN_TO_SHOW_PANEL);
 

@@ -18,6 +18,14 @@
  *    (add the brand to its LIVE_BRANDS array); without them the brand is skipped by the
  *    hero carousel and Craft Stories
  *
+ * To delist a brand (one code change, then deploy):
+ * 1. Add its slug to DELISTED_BRAND_SLUGS below. That removes it from the brand directory,
+ *    homepage, spotlight, sitemap and /brands/:slug (404). Leave its other entries alone, so
+ *    it can be relisted by deleting that one line.
+ * 2. Close its listings in Sharetribe. They drop out of the listings sitemap within 6 hours.
+ * 3. Take it off the scraper's harvest list, so its products are not imported again.
+ * Do not redirect its old URLs or block them in robots.txt: a 404 is what Google should see.
+ *
  * IMPORTANT: Slugs are permanent. Once a brand page is indexed by Google, changing
  * the slug without a redirect will cause a 404 and lose SEO value.
  *
@@ -30,6 +38,18 @@ const getCurrentEnv = () => {
   const env = process.env.REACT_APP_ENV;
   return env === 'development' || env === 'test' ? 'development' : 'production';
 };
+
+/**
+ * Brands taken off Mela. Every brand list this file exports leaves them out.
+ * See "To delist a brand" at the top of this file.
+ */
+export const DELISTED_BRAND_SLUGS = [
+  'pluchi', // 2026-10-24: does not ship to the US
+  'the-nesavu', // 2026-12: price range does not fit
+  'kaunteya', // 2026-12: notice from the brand
+];
+
+const isListedSlug = slug => !DELISTED_BRAND_SLUGS.includes(slug);
 
 /**
  * Ordered category definitions for /brands page sections
@@ -98,22 +118,17 @@ const brandConfigurationsByEnv = {
         '6a12a086-bbe5-4131-8c94-1ea206f8673c'
       ],
     },
-    // Pluchi delisted 2026-10-24: does not ship to the US. Commented out, not deleted, so it can be restored.
-    // '69f02a02-6330-4240-9035-fbc23bc568f0': {
-    //   // Pluchi
-    //   slug: 'pluchi',
-    //   category: 'baby_and_kids',
-    //   // TEMPORARY: Pluchi does not ship to the US. Hidden from Google (noindex + no
-    //   // sitemap entry) while the delisting decision is pending. Remove this flag if
-    //   // the brand is kept, or remove the brand entirely if it is delisted.
-    //   noIndex: true,
-    //   featuredProductIds: [
-    //     '69fea854-4cd3-453d-b346-7000b1bacba1',
-    //     '69fca349-4352-4d0b-83cf-f7701145261a',
-    //     '69faa8af-22b2-401a-aaa1-2788cea4b872',
-    //     '69fab050-5268-453d-a8ca-d246a46e320b'
-    //   ],
-    // },
+    '69f02a02-6330-4240-9035-fbc23bc568f0': {
+      // Pluchi
+      slug: 'pluchi',
+      category: 'baby_and_kids',
+      featuredProductIds: [
+        '69fea854-4cd3-453d-b346-7000b1bacba1',
+        '69fca349-4352-4d0b-83cf-f7701145261a',
+        '69faa8af-22b2-401a-aaa1-2788cea4b872',
+        '69fab050-5268-453d-a8ca-d246a46e320b'
+      ],
+    },
     '69f7bbc7-3b97-4244-9444-bc51ed8ec4e9': {
       // Gully Labs
       slug: 'gullylabs',
@@ -278,7 +293,7 @@ const allBrandIdsByEnv = {
     '68e58e66-4894-4ea8-b858-fc63a6bb85f6', // aagghhoo
     '69784c6e-cdf2-45e1-b76d-baad6ed1c776', // choosekind
     '697c1798-79e9-46e1-a104-c6c09a512c46', // superbottoms
-    // '69f02a02-6330-4240-9035-fbc23bc568f0', // pluchi (delisted 2026-10-24, does not ship to the US)
+    '69f02a02-6330-4240-9035-fbc23bc568f0', // pluchi
     '69f7bbc7-3b97-4244-9444-bc51ed8ec4e9', // gullylabs
     '697b81ea-9931-4a57-8b26-be04fe1daecf', // the-nesavu
     '69faa719-cc71-4e56-b6c3-48b0f510fecb', // banjaaran-studio
@@ -305,8 +320,18 @@ const allBrandIdsByEnv = {
 
 // Export environment-specific configurations
 const currentEnv = getCurrentEnv();
-export const brandConfigurations = brandConfigurationsByEnv[currentEnv];
-export const allBrandIds = allBrandIdsByEnv[currentEnv];
+const configuredBrands = brandConfigurationsByEnv[currentEnv];
+
+// Slugs of every configured brand, delisted ones included
+export const configuredBrandSlugs = Object.values(configuredBrands).map(brand => brand.slug);
+
+// Listed brands only: everything below and every consumer reads these two
+export const brandConfigurations = Object.fromEntries(
+  Object.entries(configuredBrands).filter(([, brand]) => isListedSlug(brand.slug))
+);
+export const allBrandIds = allBrandIdsByEnv[currentEnv].filter(id =>
+  isListedSlug(configuredBrands[id]?.slug)
+);
 
 /**
  * Listing IDs shown by the homepage "New from India" module, harvested per brand by
@@ -395,7 +420,8 @@ export const getRandomBrandIds = count => {
  * NOTE: this is the *display* order among live brands, distinct from §12A's
  * *onboarding/supply* order. Every brand in allBrandIds must appear here (enforced by
  * configBrands.test.js); unlisted brands would still be appended in config order, but
- * that lands them past the featured top 10. Delisted brands (Pluchi) are removed.
+ * that lands them past the featured top 10. Delisted brands are
+ * filtered out (DELISTED_BRAND_SLUGS).
  */
 export const CURATED_BRAND_SLUG_ORDER = [
   // First fold: self-evident India-shout in a no-copy thumbnail (§12A.1)
@@ -425,7 +451,7 @@ export const CURATED_BRAND_SLUG_ORDER = [
   'superbottoms',        // §12A #44
   'choosekind',          // §12A #46
   'polite-society',      // §12A #47
-];
+].filter(isListedSlug);
 
 /**
  * Return `count` brand IDs in the curated hero order (see CURATED_BRAND_SLUG_ORDER).
@@ -751,7 +777,7 @@ export const FLAGSHIP_BRAND_SLUGS = [
   'kaunteya',
   'house-of-chikankari',
   'isharya',
-];
+].filter(isListedSlug);
 
 /**
  * Deterministic weekly rotation (ISO week number modulo the flagship count) through the flagship

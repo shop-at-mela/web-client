@@ -660,9 +660,22 @@ describe('BrandStorefront', () => {
       expect(screen.getByText(/Browse \d+ Products/)).toBeInTheDocument();
       // Both the banner and the logo chip use the brand name as alt text.
       const brandImages = screen.getAllByAltText('Fizzy Goblet');
-      expect(brandImages.some(img => img.getAttribute('src') === 'https://example.com/fizzy-goblet-hero.jpg')).toBe(
-        true
+      const heroImage = brandImages.find(img =>
+        img.getAttribute('src').startsWith('https://example.com/fizzy-goblet-hero.jpg')
       );
+      expect(heroImage).toHaveAttribute('fetchpriority', 'high');
+      // Never the raw upload: every source asks the CDN for a limited width.
+      expect(heroImage.getAttribute('src')).toContain('width=1200');
+      expect(heroImage.getAttribute('srcset')).toContain('width=600 600w');
+    });
+
+    it('shows the full product count when the server sent only the first products', () => {
+      render(
+        <TestWrapper>
+          <BrandStorefront user={flagshipBrand} listings={mockListings} sellableListingCount={1254} />
+        </TestWrapper>
+      );
+      expect(screen.getByText(/Browse 1,?254 Products/)).toBeInTheDocument();
     });
 
     it('degrades gracefully for a sparse brand (logo + one-liner only)', () => {

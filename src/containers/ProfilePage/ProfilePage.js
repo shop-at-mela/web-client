@@ -580,6 +580,7 @@ export const ProfilePageComponent = props => {
             <BrandStorefront
               user={profileUser}
               listings={rest.listings || []}
+              sellableListingCount={rest.sellableListingCount}
               userTypeRoles={userTypeRoles}
               currentUser={currentUser}
               isCurrentUser={isCurrentUser}
@@ -627,6 +628,7 @@ const mapStateToProps = state => {
     userShowError,
     queryListingsError,
     userListingRefs,
+    sellableListingCount,
     reviews = [],
     queryReviewsError,
   } = state.ProfilePage;
@@ -646,6 +648,7 @@ const mapStateToProps = state => {
     userShowError,
     queryListingsError,
     listings: getMarketplaceEntities(state, userListingRefs),
+    sellableListingCount,
     reviews,
     queryReviewsError,
   };
